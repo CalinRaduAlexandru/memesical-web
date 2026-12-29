@@ -1,6 +1,8 @@
 import { pitch, toMidi } from './pitch.js';
 import { missions } from './missions.js';
 import { pitchGraph } from './graph.js';
+import { createPiano } from './piano.js';
+import { icon, paintRoute } from './map-art.js';
 
 const $ = id => document.getElementById(id);
 const pitchNames = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
@@ -9,6 +11,12 @@ const colors = { 0: '#73e9c2', 2: '#67ccff', 4: '#9eafff', 5: '#c79eff', 7: '#ff
 const noteInfo = midi => ({ name: pitchNames[midi % 12], color: midi === 60 ? '#ff6bbd' : colors[midi % 12] ?? '#e6eefe' });
 const sections = ['Note', 'Note consecutive', 'Acorduri', 'Prima melodie', 'A doua melodie'];
 const reactions = ['success', 'scott', 'andy', 'jonah', 'gatsby', 'stark', 'clap'];
+const rewardImages = reactions.map(name => {
+  const image = new Image();
+  image.src = './reactions/' + name + '.webp';
+  return image;
+});
+const chartWindow = 5400;
 const sectionColors = ['#7df7dc', '#66dfff', '#bdadff', '#ffd06a', '#ff84aa'];
 const journeyCount = missions.filter(mission => mission.section < 4).length;
 const storageKey = 'memesical-web-journey-v1';
@@ -18,6 +26,9 @@ const scores = missions.map((_, i) => Number.isFinite(saved.scores?.[i]) && save
 let guide = saved.guide !== false;
 let displayMode = ['scale', 'individual', 'fluid'].includes(saved.displayMode) ? saved.displayMode : 'individual';
 let plot = [];
+let plotTime = 0;
+let lastVoiced = 0;
+let voicedStart = 0;
 let sectionQueue = [];
 let phraseDemo = null;
 let demoToken = 0;
@@ -27,7 +38,8 @@ let missionIndex = firstUnfinished < 0 ? missions.length - 1 : firstUnfinished;
 let step = 0, misses = 0, result = 0, awaitingRelease = false;
 let context, analyser, stream, samples, work, starting = false, frame;
 let suppressedUntil = 0, lastSample = 0, entered = 0, lastNear = 0, offSince = 0;
-let attempted = false, trace = [], shown = null, tones = [];
+let attempted = false, trace = [], shown = null;
+let piano, pianoLoading;
 const current = () => missions[missionIndex];
 const target = () => current().notes[Math.min(step, current().count - 1) % current().notes.length];
 const unlocked = i => i >= 0 && i < missions.length && scores.slice(0, i).every(score => score > 0);
@@ -39,12 +51,15 @@ function save() {
   try { localStorage.setItem(storageKey, JSON.stringify({ scores, guide, displayMode })); } catch {}
 }
 
+let mapObservers = [];
 function drawMap() {
+  mapObservers.forEach(observer => observer.disconnect());
+  mapObservers = [];
   const map = $('map');
   const top = map.scrollTop;
   const title = document.createElement('h2');
   title.className = 'map-title';
-  title.textContent = '♫  Do major';
+  title.append(icon('note'), 'Do major');
   map.replaceChildren(title);
   sections.forEach((section, index) => {
     const indices = missions.flatMap((mission, i) => mission.section === index ? [i] : []);
@@ -53,7 +68,7 @@ function drawMap() {
     group.style.setProperty('--section', sectionColors[index]);
     const heading = document.createElement('h2');
     const play = document.createElement('button');
-    play.textContent = '▶  ' + section;
+    play.append(icon('play', 16), section);
     play.disabled = !unlocked(indices[0]);
     play.addEventListener('click', () => {
       sectionQueue = indices.slice(1);
@@ -69,32 +84,36 @@ function drawMap() {
         previous.indices.push(i);
       } else rows.push({ count, indices: [i] });
     });
+    const route = document.createElement('div');
+    route.className = 'map-route';
+    group.append(route);
     rows.forEach((row, rowIndex) => {
       const line = document.createElement('div');
-      line.className = 'map-row' + (rowIndex % 2 ? ' reverse' : '') + (row.count > 3 ? ' solo' : '');
-      const staff = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      staff.setAttribute('viewBox', '0 0 300 77');
-      staff.setAttribute('preserveAspectRatio', 'none');
-      staff.setAttribute('aria-hidden', 'true');
-      for (let offset = -2; offset <= 2; offset++) {
-        const path = document.createElementNS(staff.namespaceURI, 'path');
-        const y = 27 + offset * 5;
-        path.setAttribute('d', 'M0 ' + y + ' C95 ' + (y - 26) + ', 207 ' + (y + 22) + ', 300 ' + (y - 5));
-        path.setAttribute('fill', 'none');
-        path.setAttribute('stroke', sectionColors[index]);
-        path.setAttribute('opacity', offset === 0 ? '.38' : '.13');
-        if (offset === 0) path.setAttribute('stroke-dasharray', '2 4');
-        staff.append(path);
-      }
-      line.append(staff);
+      line.className = 'map-row';
+      line.style.height = (row.count > 3 ? 112 : 76) + 'px';
+      if (rowIndex > 0) line.style.marginTop = (row.count > 3 ? 21 : rows[rowIndex - 1].count === row.count ? 1 : 13) + 'px';
+      row.el = line;
       row.indices.forEach(i => {
         const mission = missions[i];
         const item = document.createElement('div');
+        item.style.setProperty('--note-ink', noteInfo(mission.notes[0]).color);
         item.className = 'map-item' + (scores[i] ? ' done' : '') + (mission.phrases.length ? ' song-node' : '');
         const button = document.createElement('button');
-        button.textContent = mission.phrases.length ? '♫ ' + mission.label : mission.label;
+        if (mission.phrases.length) button.append(icon(mission.section === 3 ? 'bell' : 'cake', 24));
+        const label = document.createElement('span');
+        label.textContent = mission.label;
+        button.append(label);
         button.disabled = !unlocked(i);
-        if (i === missionIndex) button.setAttribute('aria-current', 'step');
+        if (i === missionIndex) {
+          button.setAttribute('aria-current', 'step');
+          const chevron = icon('chevron', 14);
+          chevron.classList.add('current-chevron');
+          button.append(chevron);
+        } else if (button.disabled) {
+          const lock = icon('lock', 11);
+          lock.classList.add('mission-lock');
+          button.append(lock);
+        }
         button.setAttribute('aria-label', mission.title + ', ' + Math.round(scores[i]) + ' din 3 stele');
         button.addEventListener('click', () => {
           sectionQueue = [];
@@ -107,9 +126,14 @@ function drawMap() {
         item.append(button, stars);
         line.append(item);
       });
-      group.append(line);
+      route.append(line);
     });
     map.append(group);
+    const paint = () => paintRoute(route, rows, sectionColors[index]);
+    paint();
+    const observer = new ResizeObserver(paint);
+    observer.observe(route);
+    mapObservers.push(observer);
   });
   if (scores[journeyCount - 1]) {
     const restart = document.createElement('button');
@@ -207,11 +231,11 @@ function renderGraph(centered = false) {
   $('graph').hidden = displayMode === 'scale';
   document.querySelector('.meter').hidden = displayMode !== 'scale';
   document.querySelector('.scale').hidden = displayMode !== 'scale';
-  if (displayMode !== 'scale') pitchGraph($('graph'), displayMode, plot, noteInfo(target()).color, centered);
+  if (displayMode !== 'scale') pitchGraph($('graph'), displayMode, plot, plotTime - chartWindow, chartWindow, noteInfo(target()).color, centered);
 }
 
 function clearPitch() {
-  entered = lastNear = offSince = 0;
+  entered = lastNear = offSince = lastVoiced = voicedStart = 0;
   attempted = false;
   trace = [];
   shown = null;
@@ -229,38 +253,25 @@ function drawHold(progress, near = false, golden = false, banked = false) {
 }
 
 function stopTones() {
-  for (const oscillator of tones) {
-    try { oscillator.stop(); } catch {}
-  }
-  tones = [];
+  piano?.stop();
   suppressedUntil = performance.now() + 180;
 }
 
-function sound(sequence = [target()], seconds = 0.24) {
-  if (!context || context.state !== 'running') return;
+function loadPiano() {
+  piano ??= createPiano(context);
+  const keys = [...new Set(missions.flatMap(mission => mission.notes))];
+  pianoLoading ??= piano.load(keys).catch(error => {
+    pianoLoading = null;
+    throw error;
+  });
+  return pianoLoading;
+}
+
+function sound(sequence = [target()], seconds = 0.36) {
+  if (!piano || context.state !== 'running') return;
   stopTones();
   clearPitch();
-  const start = context.currentTime + 0.015;
-  sequence.forEach((midi, i) => {
-    const when = start + i * 0.32;
-    const oscillator = context.createOscillator();
-    const envelope = context.createGain();
-    oscillator.type = 'sine';
-    oscillator.frequency.value = 440 * 2 ** ((midi - 69) / 12);
-    envelope.gain.setValueAtTime(0.001, when);
-    envelope.gain.exponentialRampToValueAtTime(0.21, when + 0.025);
-    envelope.gain.exponentialRampToValueAtTime(0.001, when + seconds - 0.005);
-    oscillator.connect(envelope).connect(context.destination);
-    oscillator.start(when);
-    oscillator.stop(when + seconds);
-    tones.push(oscillator);
-    oscillator.onended = () => {
-      oscillator.disconnect();
-      envelope.disconnect();
-      tones = tones.filter(item => item !== oscillator);
-    };
-  });
-  suppressedUntil = performance.now() + (sequence.length - 1) * 320 + 490;
+  suppressedUntil = performance.now() + piano.play(sequence, seconds);
 }
 
 function select(index, preview = false) {
@@ -268,6 +279,7 @@ function select(index, preview = false) {
   stopTones();
   missionIndex = index;
   plot = [];
+  plotTime = 0;
   noteStars = [];
   step = misses = result = 0;
   awaitingRelease = false;
@@ -301,7 +313,7 @@ function complete() {
   $('reward').setAttribute('aria-label', result + ' din 3 stele');
   $('next').hidden = !unlocked(missionIndex + 1);
   if (result === 3) {
-    $('celebration').src = './reactions/' + reactions[missionIndex % reactions.length] + '.webp';
+    $('celebration').src = rewardImages[missionIndex % rewardImages.length].src;
     $('celebration').hidden = false;
     new Audio('./guides/mission-confirmation.wav').play().catch(() => {});
   }
@@ -309,7 +321,7 @@ function complete() {
     const finishedIndex = missionIndex;
     setTimeout(() => {
       if (missionIndex === finishedIndex && result === 3) continueJourney();
-    }, 1800);
+    }, 2900);
   }
   $('result').hidden = false;
   $('status').textContent = missionIndex === journeyCount - 1 ? 'Parcurs introductiv încheiat!' :
@@ -329,6 +341,7 @@ function update(now) {
       if (now - offSince > 115) {
         awaitingRelease = false;
         plot = [];
+        plotTime = 0;
         clearPitch();
         renderGraph();
         if (guide && onSong()) sound();
@@ -338,23 +351,32 @@ function update(now) {
   }
 
   if (cents !== null) {
+    if (!voicedStart) voicedStart = now;
+    lastVoiced = now;
     trace.push(cents);
-    if (trace.length > 5) trace.shift();
+    if (trace.length > 7) trace.shift();
     const sorted = [...trace].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)];
-    shown = shown === null ? median : shown + 0.38 * (median - shown);
+    shown = shown === null ? median : shown + 0.26 * (median - shown);
+    if (Math.abs(shown) < 8) shown = 0;
     $('marker').style.left = Math.max(3, Math.min(97, 50 + shown / 4)) + '%';
     $('marker').hidden = false;
     const midi = Math.round(target() + median / 100);
     $('heard').textContent = pitchNames[midi % 12] + octave(midi);
-  } else {
+    if (!plotTime || now - plotTime > chartWindow + 220) plot = [];
+    // Start near the center and advance on a fixed time scale.
+    if (!plot.length) plotTime = now + chartWindow * 0.46;
+    plotTime = Math.max(now, plotTime);
+    plot.push({ time: now, value: displayMode === 'individual' ? Math.round(shown / 5) * 5 : shown });
+    while (plot[0]?.time < plotTime - chartWindow) plot.shift();
+  } else if (now - lastVoiced > 180) {
     trace = [];
     shown = null;
+    voicedStart = 0;
     $('marker').hidden = true;
     $('heard').textContent = '';
+    if (plot.length && plot.at(-1).value !== null) plot.push({ time: now, value: null });
   }
-  plot.push(shown);
-  if (plot.length > 48) plot.shift();
   const near = cents !== null && Math.abs(cents) <= 35 &&
     (shown === null || Math.abs(shown) <= 40);
   renderGraph(near);
@@ -375,12 +397,13 @@ function update(now) {
         awaitingRelease = true;
       } else {
         plot = [];
+        plotTime = 0;
         clearPitch();
         drawExercise();
         if (guide) sound();
       }
     }
-  } else if (now - lastNear > 145) {
+  } else if (now - lastNear > 195) {
     drawHold(0);
     if (entered && !attempted) {
       misses++;
@@ -388,7 +411,7 @@ function update(now) {
     }
     entered = 0;
     if (cents === null) attempted = false;
-    else if (!attempted && Math.abs(cents) > 55) {
+    else if (!attempted && now - voicedStart > 230 && Math.abs(cents) > 55) {
       misses++;
       attempted = true;
     }
@@ -410,6 +433,7 @@ async function start() {
       audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false },
     });
     await context.resume();
+    try { await loadPiano(); } catch { $('status').textContent = 'Ghidul sonor nu s-a încărcat.'; }
     const inputNode = context.createMediaStreamSource(input);
     analyser = context.createAnalyser();
     analyser.fftSize = 4096;
@@ -419,7 +443,6 @@ async function start() {
     stream = input;
     $('listen').hidden = true;
     $('replay').hidden = false;
-    $('status').textContent = '';
     if (guide) sound();
     frame = requestAnimationFrame(update);
   } catch (error) {
@@ -469,6 +492,7 @@ async function playPhrase(sung) {
       const Audio = window.AudioContext || window.webkitAudioContext;
       context ??= new Audio();
       await context.resume();
+      await loadPiano();
     }
     for (let i = 0; i < phrase.beats.length; i++) {
       if (demoToken !== token) return;
@@ -504,6 +528,12 @@ function continueJourney() {
 }
 $('next').addEventListener('click', continueJourney);
 $('retry').addEventListener('click', () => select(missionIndex));
+$('guide').replaceChildren(icon('note'));
+$('display').querySelector('summary').replaceChildren(icon('graph'));
+$('replay').replaceChildren(icon('speaker'), 'Reascultă');
+$('map-toggle').replaceChildren(icon('map'), 'Traseu');
+$('demo-notes').replaceChildren(icon('note', 15), 'Pe note');
+$('demo-voice').replaceChildren(icon('speaker', 15), 'Pe versuri');
 $('map-toggle').hidden = false;
 $('map-toggle').addEventListener('click', () =>
   $('map-toggle').setAttribute('aria-expanded', String($('map').classList.toggle('open'))));

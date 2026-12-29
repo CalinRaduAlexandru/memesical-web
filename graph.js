@@ -5,7 +5,7 @@ function element(tag, attributes) {
   return node;
 }
 
-export function pitchGraph(container, mode, samples, accent, centered) {
+export function pitchGraph(container, mode, samples, startTime, duration, accent, centered) {
   const y = cents => 87 - Math.max(-100, Math.min(100, cents)) * 0.73;
   const chart = element('svg', { viewBox: '0 0 640 174', preserveAspectRatio: 'none', 'aria-hidden': true });
   chart.append(element('rect', { x: 65, y: y(40), width: 553, height: y(-40) - y(40), fill: accent, opacity: centered ? .27 : .14 }));
@@ -18,12 +18,11 @@ export function pitchGraph(container, mode, samples, accent, centered) {
   }
   let path = '', priorY = null;
   let tip = null;
-  samples.forEach((value, i) => {
-    const x = 65 + i / 47 * 553;
+  for (const { time, value } of samples) {
+    const x = 65 + (time - startTime) / duration * 553;
     if (value === null) {
       priorY = null;
-      tip = null;
-      return;
+      continue;
     }
     const pointY = y(value);
     if (priorY === null) path += 'M ' + x + ' ' + pointY + ' h .1 ';
@@ -31,7 +30,7 @@ export function pitchGraph(container, mode, samples, accent, centered) {
     else path += 'L ' + x + ' ' + pointY + ' ';
     priorY = pointY;
     tip = [x, pointY];
-  });
+  }
   const ink = centered ? '#ffdc68' : accent;
   chart.append(element('path', { d: path, fill: 'none', stroke: ink, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
   if (tip) chart.append(element('circle', { cx: tip[0], cy: tip[1], r: 4, fill: ink }));
