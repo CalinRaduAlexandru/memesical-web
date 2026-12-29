@@ -126,3 +126,6 @@ nav{display:block;max-height:min(780px,74dvh);overflow-y:auto;background:#141e35
 @media(max-width:700px){.map-route .map-item button{max-width:29vw}}
 .map-route .map-item svg{z-index:auto}
 .map-title{box-shadow:0 -26px 0 0 #141e35}
+#pitch-reaction{position:fixed;right:clamp(12px,calc(34vw + 16px),520px);bottom:0;width:min(34vw,420px);height:min(43dvh,310px);object-fit:contain;object-position:bottom right;pointer-events:none;z-index:4;filter:drop-shadow(0 6px 15px #0008);transform-origin:bottom right;animation:reaction-in .22s ease-out both}
+@keyframes reaction-in{from{transform:scale(.9);opacity:0}}
+@media(max-width:700px){#pitch-reaction{right:12px;width:min(64vw,280px);height:min(36dvh,260px)}}

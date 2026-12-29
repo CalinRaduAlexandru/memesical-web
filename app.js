@@ -1,8 +1,9 @@
 import { pitch, toMidi } from './pitch.js';
 import { missions } from './missions.js';
-import { pitchGraph } from './graph.js';
+import { createPitchRails, pitchGraph } from './graph.js?v=rails1';
 import { createPiano } from './piano.js?v=release1';
 import { icon, paintRoute } from './map-art.js';
+import { createPitchReactions } from './reaction-rules.js';
 
 const $ = id => document.getElementById(id);
 const pitchNames = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
@@ -17,6 +18,8 @@ const rewardImages = reactions.map(name => {
   return image;
 });
 const chartWindow = 5400;
+const pitchRails = createPitchRails();
+const pitchReactions = createPitchReactions($('pitch-reaction'));
 const sectionColors = ['#7df7dc', '#66dfff', '#bdadff', '#ffd06a', '#ff84aa'];
 const journeyCount = missions.filter(mission => mission.section < 4).length;
 const storageKey = 'memesical-web-journey-v1';
@@ -235,6 +238,7 @@ function renderGraph(centered = false) {
 }
 
 function clearPitch() {
+  pitchRails.reset();
   entered = lastNear = offSince = lastVoiced = voicedStart = 0;
   attempted = false;
   trace = [];
@@ -270,11 +274,13 @@ function loadPiano() {
 function sound(sequence = [target()], seconds = 0.36) {
   if (!piano || context.state !== 'running') return;
   stopTones();
+  pitchReactions.discardAttempt();
   clearPitch();
   suppressedUntil = performance.now() + piano.play(sequence, seconds);
 }
 
 function select(index, preview = false) {
+  pitchReactions.reset();
   stopDemo();
   stopTones();
   missionIndex = index;
@@ -304,6 +310,7 @@ function select(index, preview = false) {
 }
 
 function complete() {
+  pitchReactions.reset();
   result = onSong() ? noteStars.reduce((a, b) => a + b, 0) / noteStars.length : starsFor(misses);
   scores[missionIndex] = Math.max(scores[missionIndex], result);
   save();
@@ -350,6 +357,8 @@ function update(now) {
     return;
   }
 
+  pitchReactions.sample(cents, target(), now);
+  const rail = pitchRails.update(cents, now);
   if (cents !== null) {
     if (!voicedStart) voicedStart = now;
     lastVoiced = now;
@@ -367,7 +376,7 @@ function update(now) {
     // Start near the center and advance on a fixed time scale.
     if (!plot.length) plotTime = now + chartWindow * 0.46;
     plotTime = Math.max(now, plotTime);
-    plot.push({ time: now, value: displayMode === 'individual' ? Math.round(shown / 5) * 5 : shown });
+    plot.push({ time: now, value: displayMode === 'individual' ? rail : shown });
     while (plot[0]?.time < plotTime - chartWindow) plot.shift();
   } else if (now - lastVoiced > 180) {
     trace = [];
@@ -377,7 +386,7 @@ function update(now) {
     $('heard').textContent = '';
     if (plot.length && plot.at(-1).value !== null) plot.push({ time: now, value: null });
   }
-  const near = cents !== null && Math.abs(cents) <= 35 &&
+  const near = cents !== null && Math.abs(cents) <= 40 &&
     (shown === null || Math.abs(shown) <= 40);
   renderGraph(near);
   if (near) {
@@ -386,6 +395,7 @@ function update(now) {
     const progress = Math.min(1, (now - entered) / current().hold);
     drawHold(progress, true, Math.abs(shown ?? cents) <= 25);
     if (progress === 1) {
+      pitchReactions.discardAttempt();
       noteStars.push(starsFor(misses));
       if (onSong()) misses = 0;
       const prior = target();
@@ -457,6 +467,7 @@ async function start() {
 }
 
 function stopInput() {
+  pitchReactions.reset();
   cancelAnimationFrame(frame);
   stopDemo();
   stopTones();

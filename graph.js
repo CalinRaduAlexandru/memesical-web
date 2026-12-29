@@ -36,3 +36,39 @@ export function pitchGraph(container, mode, samples, startTime, duration, accent
   if (tip) chart.append(element('circle', { cx: tip[0], cy: tip[1], r: 4, fill: ink }));
   container.replaceChildren(chart);
 }
+
+// Timing and hysteresis from GuidedPitchRails in the native app.
+export function createPitchRails() {
+  let value, candidate, candidateSince, quietSince, lastTime;
+  function reset() {
+    value = candidate = candidateSince = quietSince = lastTime = undefined;
+  }
+  return {
+    reset,
+    update(cents, now) {
+      if (lastTime !== undefined && now - lastTime > 320) reset();
+      lastTime = now;
+      if (cents === null || !Number.isFinite(cents)) {
+        quietSince ??= now;
+        candidate = candidateSince = undefined;
+        if (now - quietSince >= 180) value = undefined;
+        return value ?? null;
+      }
+      quietSince = undefined;
+      const next = Math.abs(cents) <= 11 ? 0 : Math.sign(cents) * Math.round(Math.abs(cents) / 10) * 10;
+      if (value === undefined || next === 0) {
+        value = next;
+        candidate = candidateSince = undefined;
+      } else if (next === value || Math.abs(cents - value) <= (value === 0 ? 14 : 8)) {
+        candidate = candidateSince = undefined;
+      } else if (candidate === undefined || Math.abs(candidate - next) > 10) {
+        candidate = next;
+        candidateSince = now;
+      } else if (now - candidateSince >= (value === 0 ? 300 : 200)) {
+        value = next;
+        candidate = candidateSince = undefined;
+      }
+      return value;
+    },
+  };
+}
