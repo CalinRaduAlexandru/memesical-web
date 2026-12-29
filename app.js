@@ -2,7 +2,7 @@ import { pitch, toMidi } from './pitch.js';
 import { missions } from './missions.js';
 import { createPitchRails, pitchGraph } from './graph.js?v=rails1';
 import { createPiano } from './piano.js?v=release1';
-import { icon, paintRoute } from './map-art.js';
+import { icon, paintRoute } from './map-art.js?v=chartmenu1';
 import { createPitchReactions } from './reaction-rules.js';
 
 const $ = id => document.getElementById(id);
@@ -516,12 +516,23 @@ function stopInput() {
   $('replay').hidden = true;
 }
 
+function syncSongControls() {
+  for (const [id, label, symbol, sung] of [
+    ['demo-notes', 'Pe note', 'note', false],
+    ['demo-voice', 'Pe versuri', 'speaker', true],
+  ]) {
+    const active = phraseDemo?.sung === sung;
+    const button = $(id);
+    button.setAttribute('aria-pressed', String(active));
+    button.replaceChildren(icon(active ? 'pause' : symbol, 15), label);
+  }
+}
+
 function stopDemo() {
   demoToken++;
   if (phraseDemo?.audio) phraseDemo.audio.pause();
   phraseDemo = null;
-  $('demo-voice').setAttribute('aria-pressed', 'false');
-  $('demo-notes').setAttribute('aria-pressed', 'false');
+  syncSongControls();
 }
 async function playPhrase(sung) {
   const wasSame = phraseDemo?.sung === sung;
@@ -532,7 +543,7 @@ async function playPhrase(sung) {
   if (!phrase) return;
   const token = ++demoToken;
   phraseDemo = { sung };
-  (sung ? $('demo-voice') : $('demo-notes')).setAttribute('aria-pressed', 'true');
+  syncSongControls();
   try {
     if (sung) {
       phraseDemo.audio = new Audio('./guides/' + phrase.guide + '.wav');
@@ -561,14 +572,69 @@ async function playPhrase(sung) {
 }
 $('demo-notes').addEventListener('click', () => playPhrase(false));
 $('demo-voice').addEventListener('click', () => playPhrase(true));
-document.querySelectorAll('[data-display]').forEach(button => {
-  button.addEventListener('click', () => {
-    displayMode = button.dataset.display;
-    $('display').open = false;
-    renderGraph();
-    save();
-  });
+const displayOptions = [...document.querySelectorAll('[data-display]')];
+const displayPanel = $('display');
+const displayTrigger = displayPanel.querySelector('summary');
+
+function syncDisplayMenu() {
+  for (const option of displayOptions) {
+    const selected = option.dataset.display === displayMode;
+    option.setAttribute('aria-checked', String(selected));
+    option.tabIndex = selected ? 0 : -1;
+  }
+  const name = displayOptions.find(option => option.dataset.display === displayMode).textContent;
+  displayTrigger.setAttribute('aria-label', 'Schimbă graficul. Activ: ' + name);
+  displayTrigger.title = name;
+  displayTrigger.replaceChildren(icon(displayMode));
+}
+
+function chooseDisplay(option, close) {
+  displayMode = option.dataset.display;
+  syncDisplayMenu();
+  renderGraph();
+  save();
+  if (close) {
+    displayPanel.open = false;
+    displayTrigger.focus();
+  } else option.focus();
+}
+
+for (const option of displayOptions) {
+  const name = option.textContent;
+  const check = icon('check', 17);
+  check.classList.add('selected-chart');
+  option.replaceChildren(icon(option.dataset.display), name, check);
+  option.addEventListener('click', () => chooseDisplay(option, true));
+}
+syncDisplayMenu();
+
+displayPanel.addEventListener('toggle', () => {
+  displayTrigger.setAttribute('aria-expanded', String(displayPanel.open));
+  if (displayPanel.open) displayOptions.find(option => option.dataset.display === displayMode).focus();
 });
+displayPanel.addEventListener('keydown', event => {
+  if (!displayPanel.open) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    displayPanel.open = false;
+    displayTrigger.focus();
+    return;
+  }
+  const index = displayOptions.findIndex(option => option.dataset.display === displayMode);
+  const delta = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+  let next;
+  if (delta) next = (index + delta + displayOptions.length) % displayOptions.length;
+  else if (event.key === 'Home') next = 0;
+  else if (event.key === 'End') next = displayOptions.length - 1;
+  if (next !== undefined) {
+    event.preventDefault();
+    chooseDisplay(displayOptions[next], false);
+  }
+});
+document.addEventListener('pointerdown', event => {
+  if (displayPanel.open && !displayPanel.contains(event.target)) displayPanel.open = false;
+});
+
 $('listen').addEventListener('click', start);
 $('replay').addEventListener('click', () => { stopDemo(); drawPhrase(); sound(); });
 function continueJourney() {
@@ -578,11 +644,13 @@ function continueJourney() {
 $('next').addEventListener('click', continueJourney);
 $('retry').addEventListener('click', () => select(missionIndex));
 $('guide').replaceChildren(icon('note'));
-$('display').querySelector('summary').replaceChildren(icon('graph'));
-$('replay').replaceChildren(icon('speaker'), 'Reascultă');
+const spaceKey = document.createElement('kbd');
+spaceKey.textContent = '⎵';
+spaceKey.setAttribute('aria-hidden', 'true');
+$('replay').replaceChildren(icon('speaker'), 'Reascultă', spaceKey);
+$('replay').setAttribute('aria-keyshortcuts', 'Space');
 $('map-toggle').replaceChildren(icon('map'), 'Traseu');
-$('demo-notes').replaceChildren(icon('note', 15), 'Pe note');
-$('demo-voice').replaceChildren(icon('speaker', 15), 'Pe versuri');
+syncSongControls();
 $('map-toggle').hidden = false;
 $('map-toggle').addEventListener('click', () =>
   $('map-toggle').setAttribute('aria-expanded', String($('map').classList.toggle('open'))));

@@ -20,8 +20,8 @@
   <meta name="twitter:card" content="summary_large_image">
 
   <link rel="icon" href="./note.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=levelup1">
-  <script type="module" src="./app.js?v=levelup1"></script>
+  <link rel="stylesheet" href="./style.css?v=chartmenu1">
+  <script type="module" src="./app.js?v=chartmenu1"></script>
 </head>
 <body>
   <main>
@@ -60,11 +60,14 @@
         <div id="attempts" aria-label="Progresul exercițiului"></div>
         <div id="result" hidden><div id="reward"></div><button id="retry">Repetă</button> <button id="next" class="primary">Continuă</button></div>
         <div class="settings">
-        <details id="display"><summary aria-label="Afișajul notei" title="Afișajul notei">▥</summary><div>
-          <button data-display="scale">Scară de note</button>
-          <button data-display="individual">Grafic în trepte</button>
-          <button data-display="fluid">Grafic fluid</button>
-        </div></details>
+        <details id="display">
+          <summary aria-controls="display-options"></summary>
+          <div id="display-options" role="radiogroup" aria-label="Afișajul notei">
+            <button type="button" role="radio" data-display="scale">Scară de note</button>
+            <button type="button" role="radio" data-display="individual">Grafic în trepte</button>
+            <button type="button" role="radio" data-display="fluid">Grafic fluid</button>
+          </div>
+        </details>
         <button id="guide" aria-label="Ghid sonor automat" aria-pressed="true" title="Ghid sonor automat">♫</button>
         </div>
       </section>

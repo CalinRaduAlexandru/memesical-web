@@ -139,3 +139,13 @@ nav{display:block;max-height:min(780px,74dvh);overflow-y:auto;background:#141e35
 @keyframes level-in{from{transform:translateY(12px) scale(.93);opacity:0}}
 @keyframes confetti-fall{0%{transform:translate(0,-12px) rotate(0)}85%{opacity:.9}100%{transform:translate(var(--drift),360px) rotate(var(--turn));opacity:0}}
 @media(prefers-reduced-motion:reduce){#confetti{display:none}}
+.settings details #display-options{min-width:215px;gap:3px;padding:5px;border:1px solid #415271;background:#182641;box-shadow:0 12px 30px #090e1e9e}
+#display-options button{display:grid;grid-template-columns:19px 1fr 17px;gap:9px;align-items:center;text-align:left;border:1px solid transparent;background:transparent;padding:5px 8px;white-space:nowrap;min-height:44px}
+#display-options button>svg:first-child{color:#c3d6ec}
+#display-options button[aria-checked=true]{border-color:#5bd7b286;background:#22524e;color:#effff8}
+#display-options button[aria-checked=true] svg{color:#8cfbdd}
+#display-options button[aria-checked=false] .selected-chart{visibility:hidden}
+.settings details[open] summary{border-color:#74e9c3;background:#254e55;color:#a8ffe5}
+#replay kbd{width:30px;border:1px solid #1b385146;border-radius:4px;line-height:1;text-align:center;padding:1px 2px;background:#10233819}
+.song-controls button[aria-pressed=true]{border-color:#76edc7;background:#22524e;color:#ddfff2}
+@media(pointer:coarse){#replay kbd{display:none}}
