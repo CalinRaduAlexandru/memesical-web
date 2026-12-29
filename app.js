@@ -14,7 +14,8 @@ let saved = {};
 try { saved = JSON.parse(localStorage.getItem('memesical-demo-v1')) || {}; } catch {}
 const scores = missions.map((_, i) => [1, 2, 3].includes(saved.scores?.[i]) ? saved.scores[i] : 0);
 let guide = saved.guide !== false;
-let missionIndex = Math.max(0, scores.findIndex(score => !score));
+const firstUnfinished = scores.findIndex(score => !score);
+let missionIndex = firstUnfinished < 0 ? missions.length - 1 : firstUnfinished;
 let step = 0, misses = 0, result = 0, awaitingRelease = false;
 let context, analyser, stream, samples, work, starting = false, frame;
 let suppressedUntil = 0, lastSample = 0, entered = 0, lastNear = 0, offSince = 0;
@@ -127,7 +128,7 @@ function select(index, preview = false) {
   drawMap();
   drawExercise();
   $('result').hidden = true;
-  $('status').textContent = stream ? '' : 'Activează microfonul ca să cânți.';
+  $('status').textContent = '';
   if (guide && stream) sound(preview ? current().notes : [target()]);
 }
 
@@ -135,6 +136,7 @@ function complete() {
   result = misses === 0 ? 3 : misses <= 2 ? 2 : 1;
   scores[missionIndex] = Math.max(scores[missionIndex], result);
   save();
+  $('fill').classList.add('animate');
   drawMap();
   $('reward').textContent = '★'.repeat(result) + '☆'.repeat(3 - result);
   $('reward').setAttribute('aria-label', result + ' din 3 stele');
@@ -187,7 +189,10 @@ function update(now) {
       if (!awaitingRelease && guide) sound();
     }
   } else if (now - lastNear > 145) {
-    if (entered) misses++;
+    if (entered && !attempted) {
+      misses++;
+      attempted = true;
+    }
     entered = 0;
     if (cents === null) attempted = false;
     else if (!attempted && Math.abs(cents) > 55) {
