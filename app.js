@@ -1,6 +1,6 @@
 import { pitch, toMidi } from './pitch.js';
 import { missions } from './missions.js';
-import { createPitchRails, pitchGraph } from './graph.js?v=rails1';
+import { createPitchRails, pitchGraph } from './graph.js?v=canvas1';
 import { createPiano } from './piano.js?v=release1';
 import { icon, paintRoute } from './map-art.js?v=chartmenu1';
 import { createPitchReactions } from './reaction-rules.js';
@@ -433,12 +433,13 @@ function update(now) {
   }
   const near = cents !== null && Math.abs(cents) <= 40 &&
     (shown === null || Math.abs(shown) <= 40);
-  renderGraph(near);
+  const golden = near && Math.abs(shown ?? cents) <= 25;
+  renderGraph(golden);
   if (near) {
     if (!entered) entered = now;
     lastNear = now;
     const progress = Math.min(1, (now - entered) / current().hold);
-    drawHold(progress, true, Math.abs(shown ?? cents) <= 25);
+    drawHold(progress, true, golden);
     if (progress === 1) {
       pitchReactions.discardAttempt();
       noteStars.push(starsFor(misses));
