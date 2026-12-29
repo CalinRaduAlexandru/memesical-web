@@ -21,7 +21,14 @@
     <div class="layout">
       <section class="practice" aria-label="Exercițiu">
         <div id="sequence" aria-label="Notele exercițiului"></div>
-        <div id="target" class="note"></div>
+        <div id="target" class="note">
+          <svg viewBox="0 0 128 128" aria-hidden="true">
+            <circle class="note-track" cx="64" cy="64" r="57"/>
+            <circle id="hold-ring" cx="64" cy="64" r="57" pathLength="100"/>
+          </svg>
+          <strong id="target-name"></strong>
+          <small id="target-octave"></small>
+        </div>
         <div class="actions">
           <button id="listen" class="primary">Activează microfonul</button>
           <button id="replay" hidden>↻ Reascultă</button>
@@ -30,7 +37,7 @@
           <i></i><i></i><i></i><i></i><i></i><b id="marker" hidden></b>
         </div>
         <div class="scale" aria-hidden="true"><span>−</span><span>0</span><span>+</span></div>
-        <p id="status" role="status"></p>
+        <p id="heard" aria-hidden="true"></p><p id="status" role="status"></p>
         <div id="attempts" aria-label="Progresul exercițiului"></div>
         <div id="result" hidden><div id="reward"></div><button id="retry">Repetă</button> <button id="next" class="primary">Continuă</button></div>
         <button id="guide" aria-label="Ghid sonor automat" aria-pressed="true" title="Ghid sonor automat">♫</button>

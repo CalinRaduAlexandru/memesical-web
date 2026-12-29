@@ -1,6 +1,8 @@
 import { pitch, toMidi } from './pitch.js';
 
 const $ = id => document.getElementById(id);
+const pitchNames = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+const octave = midi => Math.floor(midi / 12) - 1;
 const notes = {
   48: { name: 'Do', color: '#73e9e5' },
   50: { name: 'Re', color: '#67ccff' },
@@ -21,7 +23,7 @@ let context, analyser, stream, samples, work, starting = false, frame;
 let suppressedUntil = 0, lastSample = 0, entered = 0, lastNear = 0, offSince = 0;
 let attempted = false, trace = [], shown = null, tones = [];
 const current = () => missions[missionIndex];
-const target = () => current().notes[step % current().notes.length];
+const target = () => current().notes[Math.min(step, current().count - 1) % current().notes.length];
 const unlocked = i => i === 0 || scores[i - 1] > 0;
 function save() {
   try { localStorage.setItem('memesical-demo-v1', JSON.stringify({ scores, guide })); } catch {}
@@ -57,13 +59,14 @@ function drawMap() {
 
 function drawExercise() {
   const { name, color } = notes[target()];
-  $('target').textContent = name;
+  $('target-name').textContent = name;
+  $('target-octave').textContent = name + octave(target());
   $('target').style.setProperty('--note', color);
   $('sequence').replaceChildren(...(current().notes.length > 1 ? current().notes.map((midi, i) => {
     const label = document.createElement('span');
     label.textContent = notes[midi].name;
     label.style.setProperty('--note', notes[midi].color);
-    label.classList.toggle('selected', step % current().notes.length === i);
+    label.classList.toggle('selected', Math.min(step, current().count - 1) % current().notes.length === i);
     return label;
   }) : []));
   $('attempts').replaceChildren(...Array.from({ length: current().count }, (_, i) => {
@@ -80,8 +83,16 @@ function clearPitch() {
   trace = [];
   shown = null;
   $('marker').hidden = true;
-  $('target').classList.remove('hit');
-  document.querySelector('.meter').classList.remove('near');
+  drawHold(0);
+  $('heard').textContent = '';
+}
+function drawHold(progress, near = false, golden = false, banked = false) {
+  $('hold-ring').style.strokeDasharray = Math.max(0.01, progress * 100) + ' 100';
+  $('target').classList.toggle('hit', near);
+  $('target').classList.toggle('golden', golden);
+  $('target').classList.toggle('banked', banked);
+  document.querySelector('.meter').classList.toggle('near', near);
+  document.querySelector('.meter').classList.toggle('golden', golden);
 }
 
 function stopTones() {
@@ -168,27 +179,36 @@ function update(now) {
     shown = shown === null ? median : shown + 0.38 * (median - shown);
     $('marker').style.left = Math.max(3, Math.min(97, 50 + shown / 4)) + '%';
     $('marker').hidden = false;
+    const midi = Math.round(target() + median / 100);
+    $('heard').textContent = pitchNames[midi % 12] + octave(midi);
   } else {
     trace = [];
     shown = null;
     $('marker').hidden = true;
+    $('heard').textContent = '';
   }
   const near = cents !== null && Math.abs(cents) <= 35 &&
     (shown === null || Math.abs(shown) <= 40);
-  document.querySelector('.meter').classList.toggle('near', near);
-  $('target').classList.toggle('hit', near);
   if (near) {
     if (!entered) entered = now;
     lastNear = now;
-    if (now - entered >= current().hold) {
+    const progress = Math.min(1, (now - entered) / current().hold);
+    drawHold(progress, true, Math.abs(shown ?? cents) <= 25);
+    if (progress === 1) {
       step++;
-      clearPitch();
-      drawExercise();
-      if (step === current().count) { complete(); return; }
-      awaitingRelease = current().notes.length === 1;
-      if (!awaitingRelease && guide) sound();
+      if (step === current().count || current().notes.length === 1) {
+        drawExercise();
+        drawHold(1, true, true, true);
+        if (step === current().count) { complete(); return; }
+        awaitingRelease = true;
+      } else {
+        clearPitch();
+        drawExercise();
+        if (guide) sound();
+      }
     }
   } else if (now - lastNear > 145) {
+    drawHold(0);
     if (entered && !attempted) {
       misses++;
       attempted = true;
