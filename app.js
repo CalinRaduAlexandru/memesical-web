@@ -228,6 +228,14 @@ function drawExercise() {
     return slot;
   }));
   $('attempts').setAttribute('aria-label', Math.min(step, current().count) + ' din ' + current().count + ' note cântate');
+  $('note-ticks').replaceChildren(...Array.from({ length: 9 }, (_, i) => {
+    const tick = document.createElement('span');
+    const midi = target() + i - 4;
+    tick.style.left = i / 8 * 100 + '%';
+    tick.classList.toggle('center', i === 4);
+    tick.textContent = pitchNames[midi % 12] + octave(midi);
+    return tick;
+  }));
   drawPhrase();
   renderGraph();
 }
@@ -235,7 +243,6 @@ function drawExercise() {
 function renderGraph(centered = false) {
   $('graph').hidden = displayMode === 'scale';
   document.querySelector('.meter').hidden = displayMode !== 'scale';
-  document.querySelector('.scale').hidden = displayMode !== 'scale';
   if (displayMode !== 'scale') pitchGraph($('graph'), displayMode, plot, plotTime - chartWindow, chartWindow, noteInfo(target()).color, centered);
 }
 
@@ -406,7 +413,7 @@ function update(now) {
     const median = sorted[Math.floor(sorted.length / 2)];
     shown = shown === null ? median : shown + 0.26 * (median - shown);
     if (Math.abs(shown) < 8) shown = 0;
-    $('marker').style.left = Math.max(3, Math.min(97, 50 + shown / 4)) + '%';
+    $('marker').style.left = Math.max(0, Math.min(100, 50 + shown / 8)) + '%';
     $('marker').hidden = false;
     const midi = Math.round(target() + median / 100);
     $('heard').textContent = pitchNames[midi % 12] + octave(midi);
@@ -575,6 +582,7 @@ $('demo-voice').addEventListener('click', () => playPhrase(true));
 const displayOptions = [...document.querySelectorAll('[data-display]')];
 const displayPanel = $('display');
 const displayTrigger = displayPanel.querySelector('summary');
+displayTrigger.setAttribute('aria-expanded', 'false');
 
 function syncDisplayMenu() {
   for (const option of displayOptions) {

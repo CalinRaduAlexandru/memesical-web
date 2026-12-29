@@ -149,3 +149,15 @@ nav{display:block;max-height:min(780px,74dvh);overflow-y:auto;background:#141e35
 #replay kbd{width:30px;border:1px solid #1b385146;border-radius:4px;line-height:1;text-align:center;padding:1px 2px;background:#10233819}
 .song-controls button[aria-pressed=true]{border-color:#76edc7;background:#22524e;color:#ddfff2}
 @media(pointer:coarse){#replay kbd{display:none}}
+.practice .meter{height:83px;display:block;position:relative;margin:14px auto 0;background:none;border:0;border-radius:0;overflow:visible;max-width:700px}
+.note-rail{position:absolute;inset:0 24px;color:#7df6d4}
+.note-rail-track{position:absolute;top:31px;height:12px;width:100%;border-radius:8px;background:linear-gradient(90deg,#4fb8ac33,#65dac58c,#4fb8ac33);transition:box-shadow .22s,background .22s}
+.meter.near .note-rail-track{box-shadow:0 0 17px #68eed286;background:linear-gradient(90deg,#4fb8ac44,#7df6d4,#4fb8ac44)}
+.meter.golden .note-rail{color:#ffdc68}
+.meter.golden .note-rail-track{background:linear-gradient(90deg,#4fb8ac55,#ffdc68,#4fb8ac55);box-shadow:0 0 17px #ffdc6875}
+#note-ticks span{position:absolute;top:58px;transform:translateX(-50%);white-space:nowrap;font-size:clamp(.65rem,1.15vw,.82rem);color:#bfcee5}
+#note-ticks span::before{content:"";position:absolute;left:50%;bottom:calc(100% + 13px);width:1px;height:15px;background:#a6bad1;border-radius:2px;transform:translateX(-50%)}
+#note-ticks span.center{color:inherit;font-weight:850}
+#note-ticks span.center::before{height:28px;width:3px;bottom:calc(100% + 7px);background:currentColor}
+#marker{top:37px;width:16px;height:16px;background:#fff;box-shadow:0 0 10px currentColor}
+.meter.near #marker{background:currentColor}

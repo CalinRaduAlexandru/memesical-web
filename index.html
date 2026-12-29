@@ -20,8 +20,8 @@
   <meta name="twitter:card" content="summary_large_image">
 
   <link rel="icon" href="./note.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="./style.css?v=chartmenu1">
-  <script type="module" src="./app.js?v=chartmenu1"></script>
+  <link rel="stylesheet" href="./style.css?v=chartmenu2">
+  <script type="module" src="./app.js?v=chartmenu2"></script>
 </head>
 <body>
   <main>
@@ -49,9 +49,12 @@
         </div>
         <div id="graph" role="img" aria-label="Graficul notei față de centru"></div>
         <div class="meter" aria-label="Distanța față de nota țintă" role="img">
-          <i></i><i></i><i></i><i></i><i></i><b id="marker" hidden></b>
+          <div class="note-rail" aria-hidden="true">
+            <div class="note-rail-track"></div>
+            <div id="note-ticks"></div>
+            <b id="marker" hidden></b>
+          </div>
         </div>
-        <div class="scale" aria-hidden="true"><span>−</span><span>0</span><span>+</span></div>
         <p id="heard" aria-hidden="true"></p><p id="status" role="status"></p>
         <div id="song" hidden>
           <div class="song-controls"><button id="demo-notes">♫ Pe note</button><button id="demo-voice">◖ Pe versuri</button></div>
