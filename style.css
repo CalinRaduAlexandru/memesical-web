@@ -129,3 +129,13 @@ nav{display:block;max-height:min(780px,74dvh);overflow-y:auto;background:#141e35
 #pitch-reaction{position:fixed;right:clamp(12px,calc(34vw + 16px),520px);bottom:0;width:min(34vw,420px);height:min(43dvh,310px);object-fit:contain;object-position:bottom right;pointer-events:none;z-index:4;filter:drop-shadow(0 6px 15px #0008);transform-origin:bottom right;animation:reaction-in .22s ease-out both}
 @keyframes reaction-in{from{transform:scale(.9);opacity:0}}
 @media(max-width:700px){#pitch-reaction{right:12px;width:min(64vw,280px);height:min(36dvh,260px)}}
+#level-up{width:min(440px,calc(100vw - 32px));border:1px solid #6be4bf;border-radius:28px;background:#172742;color:#f8fffc;text-align:center;padding:clamp(23px,6vw,48px);overflow:hidden;isolation:isolate;box-shadow:0 0 90px #6be4bf3d}
+#level-up[open]{animation:level-in .35s ease-out both}
+#level-up::backdrop{background:#091021d9;backdrop-filter:blur(4px)}
+#level-up-avatar{display:block;width:104px;height:auto;margin:0 auto 13px;border-radius:18px;box-shadow:0 0 27px #ffe4a875}
+#level-up-title{margin:0 0 22px;font-size:clamp(2rem,7vw,3.55rem);line-height:1.04;letter-spacing:-.05em}
+#confetti{position:absolute;inset:0;pointer-events:none;z-index:-1}
+#confetti i{position:absolute;top:-12px;left:var(--x);width:6px;height:13px;border-radius:2px;background:var(--confetti);animation:confetti-fall 3.35s var(--delay) ease-in both}
+@keyframes level-in{from{transform:translateY(12px) scale(.93);opacity:0}}
+@keyframes confetti-fall{0%{transform:translate(0,-12px) rotate(0)}85%{opacity:.9}100%{transform:translate(var(--drift),360px) rotate(var(--turn));opacity:0}}
+@media(prefers-reduced-motion:reduce){#confetti{display:none}}

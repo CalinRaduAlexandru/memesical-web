@@ -46,6 +46,8 @@ let piano, pianoLoading;
 const current = () => missions[missionIndex];
 const target = () => current().notes[Math.min(step, current().count - 1) % current().notes.length];
 const unlocked = i => i >= 0 && i < missions.length && scores.slice(0, i).every(score => score > 0);
+const totalStars = () => Math.round(scores.slice(0, journeyCount).reduce((a, b) => a + b, 0));
+const playerLevel = () => Math.min(3, Math.floor(totalStars() / journeyCount));
 const onSong = () => current().phrases.length > 0;
 const noteStep = () => Math.min(step, current().count - 1);
 const phraseFor = () => current().phrases.findLast(phrase => phrase.start <= noteStep());
@@ -149,8 +151,8 @@ function drawMap() {
     map.append(restart);
   }
   map.scrollTop = top;
-  const total = Math.round(scores.slice(0, journeyCount).reduce((a, b) => a + b, 0));
-  const level = Math.min(3, Math.floor(total / journeyCount));
+  const total = totalStars();
+  const level = playerLevel();
   const limit = Math.min(3, level + 1) * journeyCount;
   [$('rank'), $('next-rank')].forEach((label, index) => {
     const rank = level + index;
@@ -309,7 +311,38 @@ function select(index, preview = false) {
   if (guide && stream && !(preview && onSong())) sound(preview ? current().notes : [target()]);
 }
 
+let levelTimer;
+let advanceAfterLevel = false;
+
+function showLevelUp(level, advance) {
+  const dialog = $('level-up');
+  advanceAfterLevel = advance;
+  $('celebration').hidden = true;
+  $('level-up-avatar').src = './ranks/level-' + level + '.png';
+  $('level-up-title').textContent = 'Nivelul ' + level;
+  const colors = ['#7df7dc', '#66dfff', '#bdadff', '#ffd06a', '#ff84aa'];
+  $('confetti').replaceChildren(...Array.from({ length: 42 }, (_, i) => {
+    const piece = document.createElement('i');
+    piece.style.setProperty('--x', i * 41 % 101 + '%');
+    piece.style.setProperty('--drift', i * 29 % 150 - 75 + 'px');
+    piece.style.setProperty('--turn', i * 113 % 980 - 490 + 'deg');
+    piece.style.setProperty('--delay', i * 37 % 500 + 'ms');
+    piece.style.setProperty('--confetti', colors[i % colors.length]);
+    return piece;
+  }));
+  dialog.showModal();
+  levelTimer = setTimeout(() => dialog.close(), 4600);
+}
+$('level-up').addEventListener('close', () => {
+  clearTimeout(levelTimer);
+  if (advanceAfterLevel && result === 3 && unlocked(missionIndex + 1)) continueJourney();
+  else if (!$('next').hidden) $('next').focus();
+  else $('retry').focus();
+  advanceAfterLevel = false;
+});
+
 function complete() {
+  const priorLevel = playerLevel();
   pitchReactions.reset();
   result = onSong() ? noteStars.reduce((a, b) => a + b, 0) / noteStars.length : starsFor(misses);
   scores[missionIndex] = Math.max(scores[missionIndex], result);
@@ -319,12 +352,17 @@ function complete() {
   $('reward').textContent = starString(Math.round(result)) + (onSong() ? ' ' + result.toLocaleString('ro', { maximumFractionDigits: 2 }) + '/3' : '');
   $('reward').setAttribute('aria-label', result + ' din 3 stele');
   $('next').hidden = !unlocked(missionIndex + 1);
-  if (result === 3) {
-    $('celebration').src = rewardImages[missionIndex % rewardImages.length].src;
-    $('celebration').hidden = false;
+  const levelAdvanced = playerLevel() > priorLevel;
+  if (result === 3 || levelAdvanced) {
     new Audio('./guides/mission-confirmation.wav').play().catch(() => {});
   }
-  if (result === 3 && unlocked(missionIndex + 1)) {
+  if (result === 3 && !levelAdvanced) {
+    $('celebration').src = rewardImages[missionIndex % rewardImages.length].src;
+    $('celebration').hidden = false;
+  }
+  if (levelAdvanced) {
+    showLevelUp(playerLevel(), result === 3 && unlocked(missionIndex + 1));
+  } else if (result === 3 && unlocked(missionIndex + 1)) {
     const finishedIndex = missionIndex;
     setTimeout(() => {
       if (missionIndex === finishedIndex && result === 3) continueJourney();
