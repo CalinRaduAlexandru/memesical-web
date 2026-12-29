@@ -1,21 +1,27 @@
 import { pitch, toMidi } from './pitch.js';
+import { missions } from './missions.js';
+import { pitchGraph } from './graph.js';
 
 const $ = id => document.getElementById(id);
 const pitchNames = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
 const octave = midi => Math.floor(midi / 12) - 1;
-const notes = {
-  48: { name: 'Do', color: '#73e9e5' },
-  50: { name: 'Re', color: '#67ccff' },
-};
-const missions = [
-  { title: 'Do', notes: [48], count: 3, hold: 1300 },
-  { title: 'Re', notes: [50], count: 3, hold: 1300 },
-  { title: 'Do–Re', notes: [48, 50], count: 2, hold: 720 },
-];
+const colors = { 0: '#73e9c2', 2: '#67ccff', 4: '#9eafff', 5: '#c79eff', 7: '#ffac22', 9: '#ff638a', 10: '#ffafd0', 11: '#ffdf46' };
+const noteInfo = midi => ({ name: pitchNames[midi % 12], color: midi === 60 ? '#ff6bbd' : colors[midi % 12] ?? '#e6eefe' });
+const sections = ['Note', 'Note consecutive', 'Acorduri', 'Prima melodie', 'A doua melodie'];
+const reactions = ['success', 'scott', 'andy', 'jonah', 'gatsby', 'stark', 'clap'];
+const sectionColors = ['#7df7dc', '#66dfff', '#bdadff', '#ffd06a', '#ff84aa'];
+const journeyCount = missions.filter(mission => mission.section < 4).length;
+const storageKey = 'memesical-web-journey-v1';
 let saved = {};
-try { saved = JSON.parse(localStorage.getItem('memesical-demo-v1')) || {}; } catch {}
-const scores = missions.map((_, i) => [1, 2, 3].includes(saved.scores?.[i]) ? saved.scores[i] : 0);
+try { saved = JSON.parse(localStorage.getItem(storageKey)) || {}; } catch {}
+const scores = missions.map((_, i) => Number.isFinite(saved.scores?.[i]) && saved.scores[i] >= 1 && saved.scores[i] <= 3 ? saved.scores[i] : 0);
 let guide = saved.guide !== false;
+let displayMode = ['scale', 'individual', 'fluid'].includes(saved.displayMode) ? saved.displayMode : 'individual';
+let plot = [];
+let sectionQueue = [];
+let phraseDemo = null;
+let demoToken = 0;
+let noteStars = [];
 const firstUnfinished = scores.findIndex(score => !score);
 let missionIndex = firstUnfinished < 0 ? missions.length - 1 : firstUnfinished;
 let step = 0, misses = 0, result = 0, awaitingRelease = false;
@@ -24,57 +30,184 @@ let suppressedUntil = 0, lastSample = 0, entered = 0, lastNear = 0, offSince = 0
 let attempted = false, trace = [], shown = null, tones = [];
 const current = () => missions[missionIndex];
 const target = () => current().notes[Math.min(step, current().count - 1) % current().notes.length];
-const unlocked = i => i === 0 || scores[i - 1] > 0;
+const unlocked = i => i >= 0 && i < missions.length && scores.slice(0, i).every(score => score > 0);
+const onSong = () => current().phrases.length > 0;
+const noteStep = () => Math.min(step, current().count - 1);
+const phraseFor = () => current().phrases.findLast(phrase => phrase.start <= noteStep());
+const starsFor = misses => misses === 0 ? 3 : misses <= 2 ? 2 : 1;
 function save() {
-  try { localStorage.setItem('memesical-demo-v1', JSON.stringify({ scores, guide })); } catch {}
+  try { localStorage.setItem(storageKey, JSON.stringify({ scores, guide, displayMode })); } catch {}
 }
 
 function drawMap() {
-  $('map').replaceChildren(...missions.map((mission, i) => {
-    const item = document.createElement('div');
-    item.className = 'map-item';
-    const button = document.createElement('button');
-    button.textContent = mission.title;
-    button.disabled = !unlocked(i);
-    if (i === missionIndex) button.setAttribute('aria-current', 'step');
-    button.setAttribute('aria-label', mission.title + ', ' + scores[i] + ' din 3 stele');
-    button.addEventListener('click', () => {
-      select(i, true);
-      $('map').classList.remove('open');
-      $('map-toggle').setAttribute('aria-expanded', 'false');
-      if (matchMedia('(max-width: 700px)').matches) $('map-toggle').focus();
+  const map = $('map');
+  const top = map.scrollTop;
+  const title = document.createElement('h2');
+  title.className = 'map-title';
+  title.textContent = '♫  Do major';
+  map.replaceChildren(title);
+  sections.forEach((section, index) => {
+    const indices = missions.flatMap((mission, i) => mission.section === index ? [i] : []);
+    const group = document.createElement('section');
+    group.className = 'map-section';
+    group.style.setProperty('--section', sectionColors[index]);
+    const heading = document.createElement('h2');
+    const play = document.createElement('button');
+    play.textContent = '▶  ' + section;
+    play.disabled = !unlocked(indices[0]);
+    play.addEventListener('click', () => {
+      sectionQueue = indices.slice(1);
+      openFromMap(indices[0]);
     });
-    const stars = document.createElement('span');
-    stars.className = 'map-stars';
-    stars.textContent = unlocked(i) ? '★'.repeat(scores[i]) + '☆'.repeat(3 - scores[i]) : '';
-    stars.setAttribute('aria-hidden', 'true');
-    item.append(button, stars);
-    return item;
-  }));
-  const total = scores.reduce((a, b) => a + b, 0);
-  $('total').textContent = '★ ' + total + ' / 9';
-  $('fill').style.width = total / 9 * 100 + '%';
-  document.querySelector('.level').setAttribute('aria-valuenow', total);
+    heading.append(play);
+    group.append(heading);
+    const rows = [];
+    indices.forEach(i => {
+      const count = missions[i].count;
+      const previous = rows.at(-1);
+      if (count < 4 && previous?.count === count && previous.indices.length < (count === 2 ? 3 : 2)) {
+        previous.indices.push(i);
+      } else rows.push({ count, indices: [i] });
+    });
+    rows.forEach((row, rowIndex) => {
+      const line = document.createElement('div');
+      line.className = 'map-row' + (rowIndex % 2 ? ' reverse' : '') + (row.count > 3 ? ' solo' : '');
+      const staff = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      staff.setAttribute('viewBox', '0 0 300 77');
+      staff.setAttribute('preserveAspectRatio', 'none');
+      staff.setAttribute('aria-hidden', 'true');
+      for (let offset = -2; offset <= 2; offset++) {
+        const path = document.createElementNS(staff.namespaceURI, 'path');
+        const y = 27 + offset * 5;
+        path.setAttribute('d', 'M0 ' + y + ' C95 ' + (y - 26) + ', 207 ' + (y + 22) + ', 300 ' + (y - 5));
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', sectionColors[index]);
+        path.setAttribute('opacity', offset === 0 ? '.38' : '.13');
+        if (offset === 0) path.setAttribute('stroke-dasharray', '2 4');
+        staff.append(path);
+      }
+      line.append(staff);
+      row.indices.forEach(i => {
+        const mission = missions[i];
+        const item = document.createElement('div');
+        item.className = 'map-item' + (scores[i] ? ' done' : '') + (mission.phrases.length ? ' song-node' : '');
+        const button = document.createElement('button');
+        button.textContent = mission.phrases.length ? '♫ ' + mission.label : mission.label;
+        button.disabled = !unlocked(i);
+        if (i === missionIndex) button.setAttribute('aria-current', 'step');
+        button.setAttribute('aria-label', mission.title + ', ' + Math.round(scores[i]) + ' din 3 stele');
+        button.addEventListener('click', () => {
+          sectionQueue = [];
+          openFromMap(i);
+        });
+        const stars = document.createElement('span');
+        stars.className = 'map-stars';
+        stars.textContent = unlocked(i) && (scores[i] || i === missionIndex) ? starString(Math.round(scores[i])) : '';
+        stars.setAttribute('aria-hidden', 'true');
+        item.append(button, stars);
+        line.append(item);
+      });
+      group.append(line);
+    });
+    map.append(group);
+  });
+  if (scores[journeyCount - 1]) {
+    const restart = document.createElement('button');
+    restart.className = 'journey-restart';
+    restart.textContent = '↻ Reîncepe călătoria';
+    restart.addEventListener('click', () => {
+      sectionQueue = Array.from({ length: journeyCount - 1 }, (_, index) => index + 1);
+      openFromMap(0);
+    });
+    map.append(restart);
+  }
+  map.scrollTop = top;
+  const total = Math.round(scores.slice(0, journeyCount).reduce((a, b) => a + b, 0));
+  const level = Math.min(3, Math.floor(total / journeyCount));
+  const limit = Math.min(3, level + 1) * journeyCount;
+  [$('rank'), $('next-rank')].forEach((label, index) => {
+    const rank = level + index;
+    label.replaceChildren();
+    if (rank > 3) { label.textContent = '🏆'; return; }
+    const art = document.createElement('img');
+    art.src = './ranks/level-' + rank + '.png';
+    art.alt = '';
+    label.append(art, 'Nivel ' + rank);
+  });
+  $('total').textContent = '★ ' + total + (level < 3 ? ' / ' + limit : '');
+  $('fill').style.width = Math.min(100, total / limit * 100) + '%';
+  const progress = document.querySelector('.level');
+  progress.setAttribute('aria-valuemax', limit);
+  progress.setAttribute('aria-valuenow', total);
+}
+
+const starString = score => '★'.repeat(score) + '☆'.repeat(3 - score);
+
+function openFromMap(index) {
+  select(index, true);
+  if (matchMedia('(max-width: 700px)').matches) {
+    $('map').classList.remove('open');
+    $('map-toggle').setAttribute('aria-expanded', 'false');
+    $('map-toggle').focus();
+  } else {
+    $('map').querySelector('[aria-current=step]')?.focus({ preventScroll: true });
+  }
+}
+
+function drawPhrase(demoStep = null) {
+  const phrase = phraseFor();
+  $('song').hidden = !phrase;
+  if (!phrase) return;
+  const row = document.createElement('div');
+  row.className = 'phrase-part';
+  phrase.syllables.forEach((syllable, i) => {
+    const index = phrase.start + i;
+    const midi = current().notes[index];
+    const { name, color } = noteInfo(midi);
+    const cell = document.createElement('div');
+    cell.className = 'lyric' + (index === (demoStep ?? noteStep()) ? ' active' : '');
+    cell.style.setProperty('--ink', color);
+    const note = document.createElement('b');
+    note.textContent = name;
+    const word = document.createElement('span');
+    word.textContent = syllable;
+    const duration = document.createElement('i');
+    duration.style.width = 16 * phrase.beats[i] + 'px';
+    cell.append(note, word, duration);
+    row.append(cell);
+  });
+  $('phrase').replaceChildren(row);
 }
 
 function drawExercise() {
-  const { name, color } = notes[target()];
+  const { name, color } = noteInfo(target());
   $('target-name').textContent = name;
   $('target-octave').textContent = name + octave(target());
   $('target').style.setProperty('--note', color);
-  $('sequence').replaceChildren(...(current().notes.length > 1 ? current().notes.map((midi, i) => {
+  $('sequence').replaceChildren(...(current().notes.length > 1 && !onSong() ? current().notes.map((midi, i) => {
     const label = document.createElement('span');
-    label.textContent = notes[midi].name;
-    label.style.setProperty('--note', notes[midi].color);
-    label.classList.toggle('selected', Math.min(step, current().count - 1) % current().notes.length === i);
+    label.textContent = noteInfo(midi).name;
+    label.style.setProperty('--note', noteInfo(midi).color);
+    label.classList.toggle('selected', noteStep() === i);
     return label;
   }) : []));
-  $('attempts').replaceChildren(...Array.from({ length: current().count }, (_, i) => {
+  const slots = Math.min(current().count, onSong() ? current().phrases.length : 3);
+  const completed = onSong() ? current().phrases.filter((p, i) => (current().phrases[i+1]?.start ?? current().count) <= step).length : step;
+  $('attempts').replaceChildren(...Array.from({ length: slots }, (_, i) => {
     const slot = document.createElement('i');
-    slot.classList.toggle('done', i < step);
+    slot.classList.toggle('done', i < completed);
     return slot;
   }));
   $('attempts').setAttribute('aria-label', Math.min(step, current().count) + ' din ' + current().count + ' note cântate');
+  drawPhrase();
+  renderGraph();
+}
+
+function renderGraph(centered = false) {
+  $('graph').hidden = displayMode === 'scale';
+  document.querySelector('.meter').hidden = displayMode !== 'scale';
+  document.querySelector('.scale').hidden = displayMode !== 'scale';
+  if (displayMode !== 'scale') pitchGraph($('graph'), displayMode, plot, noteInfo(target()).color, centered);
 }
 
 function clearPitch() {
@@ -103,7 +236,7 @@ function stopTones() {
   suppressedUntil = performance.now() + 180;
 }
 
-function sound(sequence = [target()]) {
+function sound(sequence = [target()], seconds = 0.24) {
   if (!context || context.state !== 'running') return;
   stopTones();
   clearPitch();
@@ -116,10 +249,10 @@ function sound(sequence = [target()]) {
     oscillator.frequency.value = 440 * 2 ** ((midi - 69) / 12);
     envelope.gain.setValueAtTime(0.001, when);
     envelope.gain.exponentialRampToValueAtTime(0.21, when + 0.025);
-    envelope.gain.exponentialRampToValueAtTime(0.001, when + 0.235);
+    envelope.gain.exponentialRampToValueAtTime(0.001, when + seconds - 0.005);
     oscillator.connect(envelope).connect(context.destination);
     oscillator.start(when);
-    oscillator.stop(when + 0.24);
+    oscillator.stop(when + seconds);
     tones.push(oscillator);
     oscillator.onended = () => {
       oscillator.disconnect();
@@ -131,34 +264,61 @@ function sound(sequence = [target()]) {
 }
 
 function select(index, preview = false) {
+  stopDemo();
   stopTones();
   missionIndex = index;
+  plot = [];
+  noteStars = [];
   step = misses = result = 0;
   awaitingRelease = false;
   clearPitch();
   drawMap();
   drawExercise();
   $('result').hidden = true;
+  $('celebration').hidden = true;
+  const map = $('map');
+  if (map.clientHeight) {
+    const active = map.querySelector('[aria-current=step]');
+    if (active) {
+      const area = map.getBoundingClientRect();
+      const bounds = active.getBoundingClientRect();
+      if (bounds.top < area.top + 44 || bounds.bottom > area.bottom - 20) {
+        map.scrollTop += bounds.top + bounds.height / 2 - area.top - area.height / 2;
+      }
+    }
+  }
   $('status').textContent = '';
-  if (guide && stream) sound(preview ? current().notes : [target()]);
+  if (guide && stream && !(preview && onSong())) sound(preview ? current().notes : [target()]);
 }
 
 function complete() {
-  result = misses === 0 ? 3 : misses <= 2 ? 2 : 1;
+  result = onSong() ? noteStars.reduce((a, b) => a + b, 0) / noteStars.length : starsFor(misses);
   scores[missionIndex] = Math.max(scores[missionIndex], result);
   save();
   $('fill').classList.add('animate');
   drawMap();
-  $('reward').textContent = '★'.repeat(result) + '☆'.repeat(3 - result);
+  $('reward').textContent = starString(Math.round(result)) + (onSong() ? ' ' + result.toLocaleString('ro', { maximumFractionDigits: 2 }) + '/3' : '');
   $('reward').setAttribute('aria-label', result + ' din 3 stele');
-  $('next').hidden = missionIndex === missions.length - 1;
+  $('next').hidden = !unlocked(missionIndex + 1);
+  if (result === 3) {
+    $('celebration').src = './reactions/' + reactions[missionIndex % reactions.length] + '.webp';
+    $('celebration').hidden = false;
+    new Audio('./guides/mission-confirmation.wav').play().catch(() => {});
+  }
+  if (result === 3 && unlocked(missionIndex + 1)) {
+    const finishedIndex = missionIndex;
+    setTimeout(() => {
+      if (missionIndex === finishedIndex && result === 3) continueJourney();
+    }, 1800);
+  }
   $('result').hidden = false;
-  $('status').textContent = missionIndex === missions.length - 1 ? 'Traseu încheiat!' : '';
+  $('status').textContent = missionIndex === journeyCount - 1 ? 'Parcurs introductiv încheiat!' :
+    missionIndex === missions.length - 1 ? 'Traseu încheiat!' : '';
 }
 
 function update(now) {
   frame = requestAnimationFrame(update);
-  if (!analyser || result || now - lastSample < 32 || now < suppressedUntil) return;
+  if (!analyser || result || phraseDemo || now - lastSample < 32 || now < suppressedUntil) return;
   lastSample = now;
   analyser.getFloatTimeDomainData(samples);
   const hz = pitch(samples, context.sampleRate, work);
@@ -166,7 +326,13 @@ function update(now) {
   if (awaitingRelease) {
     if (cents === null || Math.abs(cents) > 85) {
       if (!offSince) offSince = now;
-      if (now - offSince > 115) { awaitingRelease = false; clearPitch(); }
+      if (now - offSince > 115) {
+        awaitingRelease = false;
+        plot = [];
+        clearPitch();
+        renderGraph();
+        if (guide && onSong()) sound();
+      }
     } else offSince = 0;
     return;
   }
@@ -187,21 +353,28 @@ function update(now) {
     $('marker').hidden = true;
     $('heard').textContent = '';
   }
+  plot.push(shown);
+  if (plot.length > 48) plot.shift();
   const near = cents !== null && Math.abs(cents) <= 35 &&
     (shown === null || Math.abs(shown) <= 40);
+  renderGraph(near);
   if (near) {
     if (!entered) entered = now;
     lastNear = now;
     const progress = Math.min(1, (now - entered) / current().hold);
     drawHold(progress, true, Math.abs(shown ?? cents) <= 25);
     if (progress === 1) {
+      noteStars.push(starsFor(misses));
+      if (onSong()) misses = 0;
+      const prior = target();
       step++;
-      if (step === current().count || current().notes.length === 1) {
+      if (step === current().count || target() === prior) {
         drawExercise();
         drawHold(1, true, true, true);
         if (step === current().count) { complete(); return; }
         awaitingRelease = true;
       } else {
+        plot = [];
         clearPitch();
         drawExercise();
         if (guide) sound();
@@ -262,6 +435,7 @@ async function start() {
 
 function stopInput() {
   cancelAnimationFrame(frame);
+  stopDemo();
   stopTones();
   stream?.getTracks().forEach(track => track.stop());
   stream = null;
@@ -270,9 +444,65 @@ function stopInput() {
   $('replay').hidden = true;
 }
 
+function stopDemo() {
+  demoToken++;
+  if (phraseDemo?.audio) phraseDemo.audio.pause();
+  phraseDemo = null;
+  $('demo-voice').setAttribute('aria-pressed', 'false');
+  $('demo-notes').setAttribute('aria-pressed', 'false');
+}
+async function playPhrase(sung) {
+  const wasSame = phraseDemo?.sung === sung;
+  stopDemo();
+  stopTones();
+  if (wasSame) { drawPhrase(); return; }
+  const phrase = phraseFor();
+  if (!phrase) return;
+  const token = ++demoToken;
+  phraseDemo = { sung };
+  (sung ? $('demo-voice') : $('demo-notes')).setAttribute('aria-pressed', 'true');
+  try {
+    if (sung) {
+      phraseDemo.audio = new Audio('./guides/' + phrase.guide + '.wav');
+      await phraseDemo.audio.play();
+    } else {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      context ??= new Audio();
+      await context.resume();
+    }
+    for (let i = 0; i < phrase.beats.length; i++) {
+      if (demoToken !== token) return;
+      const index = phrase.start + i;
+      drawPhrase(index);
+      if (!sung) sound([current().notes[index]], phrase.beats[i] * 0.62);
+      await new Promise(resolve => setTimeout(resolve, phrase.beats[i] * 720));
+    }
+  } catch {
+    if (demoToken === token) $('status').textContent = 'Redarea nu a pornit. Încearcă din nou.';
+  }
+  if (demoToken === token) {
+    stopDemo();
+    suppressedUntil = performance.now() + 250;
+    drawPhrase();
+  }
+}
+$('demo-notes').addEventListener('click', () => playPhrase(false));
+$('demo-voice').addEventListener('click', () => playPhrase(true));
+document.querySelectorAll('[data-display]').forEach(button => {
+  button.addEventListener('click', () => {
+    displayMode = button.dataset.display;
+    $('display').open = false;
+    renderGraph();
+    save();
+  });
+});
 $('listen').addEventListener('click', start);
-$('replay').addEventListener('click', () => sound());
-$('next').addEventListener('click', () => select(Math.min(missionIndex + 1, missions.length - 1)));
+$('replay').addEventListener('click', () => { stopDemo(); drawPhrase(); sound(); });
+function continueJourney() {
+  const next = sectionQueue.shift() ?? missionIndex + 1;
+  if (unlocked(next)) select(next);
+}
+$('next').addEventListener('click', continueJourney);
 $('retry').addEventListener('click', () => select(missionIndex));
 $('map-toggle').hidden = false;
 $('map-toggle').addEventListener('click', () =>
@@ -286,8 +516,10 @@ $('guide').addEventListener('click', () => {
   save();
 });
 document.addEventListener('keydown', event => {
-  if (event.code === 'Space' && stream && !event.repeat && !event.target.closest('button')) {
+  if (event.code === 'Space' && stream && !event.repeat && !event.target.closest('button, summary')) {
     event.preventDefault();
+    stopDemo();
+    drawPhrase();
     sound();
   }
 });
