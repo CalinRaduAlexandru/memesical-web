@@ -1,7 +1,7 @@
 import { pitch, toMidi } from './pitch.js';
 import { missions } from './missions.js';
 import { pitchGraph } from './graph.js';
-import { createPiano } from './piano.js';
+import { createPiano } from './piano.js?v=release1';
 import { icon, paintRoute } from './map-art.js';
 
 const $ = id => document.getElementById(id);
